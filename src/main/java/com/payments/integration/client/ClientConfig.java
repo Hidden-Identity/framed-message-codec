@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Objects;
 
+import com.payments.integration.config.Util;
+
 public record ClientConfig(String host, int port, Path inputFile) {
 
     public static final String DEFAULT_HOST = "127.0.0.1";
@@ -26,8 +28,8 @@ public record ClientConfig(String host, int port, Path inputFile) {
     }
 
     public static ClientConfig fromArgs(String[] args) {
-        String host = envOrDefault("CLIENT_HOST", DEFAULT_HOST);
-        int port = parsePort(envOrDefault("CLIENT_PORT", String.valueOf(DEFAULT_PORT)));
+        String host = Util.envOrDefault("CLIENT_HOST", DEFAULT_HOST);
+        int port = Util.parsePort(Util.envOrDefault("CLIENT_PORT", String.valueOf(DEFAULT_PORT)));
         String inputPath = System.getenv("CLIENT_INPUT");
 
         int positionalIndex = 0;
@@ -37,15 +39,15 @@ public record ClientConfig(String host, int port, Path inputFile) {
             String arg = args[i];
             switch (arg) {
                 case "--host" -> {
-                    requireValue(args, ++i, "--host");
+                    Util.requireValue(args, ++i, "--host");
                     host = args[i];
                 }
                 case "--port" -> {
-                    requireValue(args, ++i, "--port");
-                    port = parsePort(args[i]);
+                    Util.requireValue(args, ++i, "--port");
+                    port = Util.parsePort(args[i]);
                 }
                 case "--input" -> {
-                    requireValue(args, ++i, "--input");
+                    Util.requireValue(args, ++i, "--input");
                     inputPath = args[i];
                 }
                 default -> {
@@ -64,10 +66,10 @@ public record ClientConfig(String host, int port, Path inputFile) {
             inputPath = positional[0];
         } else if (positionalIndex == 2) {
             host = positional[0];
-            port = parsePort(positional[1]);
+            port = Util.parsePort(positional[1]);
         } else if (positionalIndex == 3) {
             host = positional[0];
-            port = parsePort(positional[1]);
+            port = Util.parsePort(positional[1]);
             inputPath = positional[2];
         }
 
@@ -78,24 +80,5 @@ public record ClientConfig(String host, int port, Path inputFile) {
         }
 
         return new ClientConfig(host, port, Paths.get(inputPath));
-    }
-
-    private static void requireValue(String[] args, int index, String flag) {
-        if (index >= args.length) {
-            throw new IllegalArgumentException("Missing value for " + flag);
-        }
-    }
-
-    private static int parsePort(String rawPort) {
-        try {
-            return Integer.parseInt(rawPort.trim());
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("Invalid port number: " + rawPort, ex);
-        }
-    }
-
-    private static String envOrDefault(String key, String fallback) {
-        String value = System.getenv(key);
-        return (value == null || value.isBlank()) ? fallback : value.trim();
     }
 }
