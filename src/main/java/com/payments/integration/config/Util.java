@@ -9,10 +9,11 @@ public final class Util {
 
     private Util() {}
 
-    public static void requireValue(String[] args, int index, String flag) {
+    public static String requireValue(String[] args, int index, String flag) {
         if (index >= args.length) {
             throw new IllegalArgumentException("Missing value for " + flag);
         }
+        return args[index];
     }
 
     public static int parsePort(String rawPort) {
