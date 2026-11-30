@@ -29,7 +29,7 @@ public class SqliteMessageStore implements MessageStore {
             """;
 
     private final String jdbcUrl;
-    private Connection connection;
+    private volatile Connection connection;
 
     public SqliteMessageStore(Path dbFile) throws IOException {
         Objects.requireNonNull(dbFile, "dbFile must not be null");
@@ -45,7 +45,7 @@ public class SqliteMessageStore implements MessageStore {
     }
 
     @Override
-    public void initialize() throws SQLException {
+    public synchronized void initialize() throws SQLException {
         if (this.connection == null || this.connection.isClosed()) {
             this.connection = DriverManager.getConnection(jdbcUrl);
         }
@@ -62,14 +62,15 @@ public class SqliteMessageStore implements MessageStore {
 
     @Override
     public synchronized void recordMessage(String rawMessage) throws SQLException {
-        if (connection == null || connection.isClosed()) {
-            initialize();
+        Connection conn = this.connection;
+        if (conn == null || conn.isClosed()) {
+            throw new SQLException("SQLite connection is not open");
         }
 
         ParsedMessage parsed = ParsedMessage.parse(rawMessage);
         String receivedAt = Instant.now().toString();
 
-        try (PreparedStatement ps = connection.prepareStatement(INSERT_SQL)) {
+        try (PreparedStatement ps = conn.prepareStatement(INSERT_SQL)) {
             ps.setString(1, parsed.rawMessage());
 
             if (parsed.txType() != null) {
@@ -102,9 +103,11 @@ public class SqliteMessageStore implements MessageStore {
     }
 
     @Override
-    public void close() throws SQLException {
-        if (connection != null && !connection.isClosed()) {
-            connection.close();
+    public synchronized void close() throws SQLException {
+        Connection conn = this.connection;
+        this.connection = null;
+        if (conn != null && !conn.isClosed()) {
+            conn.close();
         }
     }
 

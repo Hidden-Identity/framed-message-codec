@@ -60,7 +60,7 @@ public class FramedTcpServer implements AutoCloseable {
 
     public int boundPort() {
         ServerSocket socket = this.serverSocket;
-        return (socket != null) ? socket.getLocalPort() : config.port();
+        return (socket != null && socket.isBound() && !socket.isClosed()) ? socket.getLocalPort() : -1;
     }
 
     public void start() throws IOException {
@@ -75,10 +75,7 @@ public class FramedTcpServer implements AutoCloseable {
             throw new IOException("Failed to initialize database schema: " + exception.getMessage(), exception);
         }
 
-        try (ServerSocket listener = new ServerSocket(config.port());
-             Utf8FileSink sink = this.fileSink;
-             MessageStore store = this.messageStore) {
-
+        try (ServerSocket listener = new ServerSocket(config.port())) {
             this.serverSocket = listener;
             System.out.println(
                 "Server listening on port " + listener.getLocalPort()
@@ -88,7 +85,7 @@ public class FramedTcpServer implements AutoCloseable {
             while (running.get()) {
                 try {
                     Socket clientSocket = listener.accept();
-                    handleClient(clientSocket, sink, store);
+                    handleClient(clientSocket, fileSink, messageStore);
                 } catch (SocketException exception) {
                     if (!running.get()) {
                         break;
@@ -96,9 +93,8 @@ public class FramedTcpServer implements AutoCloseable {
                     System.err.println("Socket error accepting client connection: " + exception.getMessage());
                 }
             }
-        } catch (SQLException exception) {
-            throw new IOException("Database error while closing message store: " + exception.getMessage(), exception);
         } finally {
+            this.serverSocket = null;
             running.set(false);
         }
     }
@@ -110,7 +106,7 @@ public class FramedTcpServer implements AutoCloseable {
         try (Socket socket = clientSocket;
              InputStream in = new BufferedInputStream(socket.getInputStream())) {
 
-            while (true) {
+            while (running.get()) {
                 Optional<WireFrame> frameOpt;
                 try {
                     frameOpt = reader.nextFrame(in);
@@ -141,6 +137,8 @@ public class FramedTcpServer implements AutoCloseable {
                 } catch (SQLException exception) {
                     System.err.println("Database persistence error on frame #" + (framesReceived + 1)
                             + " from " + peer + ": " + exception.getMessage());
+                    exception.printStackTrace(System.err);
+                    break;
                 }
                 framesReceived++;
             }
@@ -152,9 +150,10 @@ public class FramedTcpServer implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
+    public synchronized void close() throws IOException {
         running.set(false);
         ServerSocket socket = this.serverSocket;
+        this.serverSocket = null;
         if (socket != null && !socket.isClosed()) {
             try {
                 socket.close();
